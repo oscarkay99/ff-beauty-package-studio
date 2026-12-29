@@ -255,6 +255,15 @@
      No backend on this static site, so instead of "submitting" anywhere,
      this builds a formatted message and hands it to WhatsApp, the studio's
      actual booking channel. */
+  // Copies what a visitor submits to the owner's management system. Failing here never affects the visitor.
+  const SYSTEM_URL = 'https://manage.kingdomhcs.com';
+  const newKey = () => ('10000000-1000-4000-8000-100000000000').replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+  const sendToSystem = (data) => {
+    const body = JSON.stringify({ key: newKey(), ...data });
+    const send = () => fetch(`${SYSTEM_URL}/api/website`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, keepalive: body.length < 60000 });
+    send().then((r) => { if (r.status >= 500) throw new Error('retry'); }).catch(() => setTimeout(() => send().catch(() => {}), 4000));
+  };
+
   const appointmentForm = document.getElementById('appointmentForm');
   if (appointmentForm) {
     appointmentForm.addEventListener('submit', (e) => {
@@ -265,6 +274,8 @@
       const service = (data.get('service') || '').toString().trim();
       const date = (data.get('date') || '').toString().trim();
       const notes = (data.get('notes') || '').toString().trim();
+
+      sendToSystem({ form_type: 'appointment', name, phone, service, date, notes });
 
       const lines = [
         'Hi FF Beauty Package Studio, I would like to request an appointment.',
@@ -330,6 +341,8 @@
     let isOpen = false;
     let isSending = false;
     let history = [];
+    const chatKey = newKey();
+    const chatTurns = [];
 
     const addMessage = (text, from) => {
       const el = document.createElement('div');
@@ -387,6 +400,8 @@
       } catch (err) {
         typingEl.textContent = FALLBACK;
       } finally {
+        chatTurns.push({ you: text, reply: typingEl.textContent });
+        sendToSystem({ form_type: 'chat', key: chatKey, count: chatTurns.length, turns: chatTurns.slice(-20) });
         isSending = false;
         chatMessages.scrollTop = chatMessages.scrollHeight;
       }
